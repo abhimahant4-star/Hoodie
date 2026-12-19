@@ -9,12 +9,7 @@ const config: NextConfig = {
   // A lockfile further up the disk must not be mistaken for the project root.
   turbopack: { root: __dirname },
   allowedDevOrigins: ["127.0.0.1", ...ownAddresses],
-  images: {
-    formats: ["image/webp"],
-    // No `search` here, so versioned addresses such as 01.webp?v=2 are allowed
-    localPatterns: [{ pathname: "/**" }],
-    remotePatterns: [{ protocol: "https", hostname: "images.unsplash.com" }],
-  },
+  images: { loader: "custom", loaderFile: "./src/lib/image-loader.ts" },
   async headers() {
     return [
       {
