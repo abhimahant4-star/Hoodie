@@ -1,0 +1,55 @@
+<!doctype html><meta charset="utf-8"><title>360 renderer</title>
+<style>body{margin:0;background:#f5f5f5;font:12px monospace}#sheet{display:flex;flex-wrap:wrap}#sheet canvas{display:block}</style>
+<div id="sheet"></div>
+<script type="module">
+import { garment, setLook, frame, print } from './render.js';
+const BRAND = "NOCTURN";
+// Linear reflectance of each cloth colour
+const C = { black:[.0125,.0125,.013], charcoal:[.052,.052,.054], grey:[.36,.36,.366], white:[.80,.797,.785], stone:[.50,.485,.455] };
+const WHITE_INK=[.78,.78,.77], BLACK_INK=[.014,.014,.014];
+const F = '"Arial Black", Impact, Arial, sans-serif';
+// Print artwork: 1024px canvas == 1 world unit; y grows downward, 0 = world y .53
+const art = {
+  chest:(g)=>{ g.font='900 46px '+F; g.letterSpacing='10px'; g.fillText(BRAND,512,335); },
+  arch:(g)=>{ g.font='900 118px '+F; g.letterSpacing='-4px'; g.save(); g.translate(512,350); g.scale(.92,1.25); g.fillText(BRAND,0,0); g.restore();
+    g.font='700 24px Arial'; g.letterSpacing='9px'; g.fillText('BUILT FOR THE STREETS',512,448); },
+  backStack:(g)=>{ for(let i=0;i<5;i++){ g.globalAlpha=1-.19*i; g.font='900 124px '+F; g.letterSpacing='-5px'; g.save(); g.translate(512,235+i*104); g.scale(.95,1.0); g.fillText(BRAND,0,0); g.restore(); } g.globalAlpha=1; },
+  backMoon:(g)=>{ g.beginPath(); g.arc(512,400,205,0,7); g.fill(); g.globalCompositeOperation='destination-out'; g.beginPath(); g.arc(590,355,188,0,7); g.fill(); g.globalCompositeOperation='source-over';
+    g.font='700 30px Arial'; g.letterSpacing='14px'; g.fillText('AFTER DARK DIVISION',519,690); },
+  num:(g)=>{ g.font='900 400px '+F; g.letterSpacing='-20px'; g.fillText('01',502,500); g.font='700 30px Arial'; g.letterSpacing='16px'; g.fillText('HEAVYWEIGHT',520,640); },
+  small:(g)=>{ g.beginPath(); g.arc(690,272,27,0,7); g.fill(); g.globalCompositeOperation='destination-out'; g.beginPath(); g.arc(701,266,24,0,7); g.fill(); g.globalCompositeOperation='source-over'; },
+};
+
+const HEM={regular:-1.14,regularB:-1.14,zip:-1.14,over:-1.18,overZip:-1.16,crop:-.8};
+// Garment shape, print artwork and colourways (the first colour goes in the product's root folder)
+const P = {
+ 'hoodie-1':{cloth:'regular',colors:['black','white','grey']},
+ 'hoodie-2':{cloth:'over',front:'small',back:'backMoon',colors:['black','charcoal']},
+ 'hoodie-3':{cloth:'zip',zip:1,colors:['charcoal','black']},
+ 'hoodie-4':{cloth:'regularB',front:'arch',colors:['white','black']},
+ 'hoodie-5':{cloth:'crop',colors:['grey','black']},
+ 'hoodie-6':{cloth:'regular',front:'chest',back:'backStack',colors:['black','white']},
+ 'hoodie-7':{cloth:'regularB',panel:'black',colors:['white','grey']},
+ 'hoodie-8':{cloth:'overZip',zip:1,back:'num',colors:['black','stone']},
+};
+async function setup(id,color){const p=P[id],a=C[color],light=a[0]>.2,hem=HEM[p.cloth],zip=p.zip||0;
+  print(1,p.front&&art[p.front]);print(2,p.back&&art[p.back]);
+  setLook({mesh:await garment(p.cloth,{hem,zip}),uAlb:a,uPanel:p.panel?C[p.panel]:a,uCord:p.panel?C.white:light?a:a.map(v=>v*1.5+.005),uInk:light?BLACK_INK:WHITE_INK,
+    uHem:hem,uZip:zip,uPocket:1,uHeather:color==='grey'?.26:color==='charcoal'?.28:0,uPrint:1,uFuzz:light?.05:.045,uBounce:light?.42:.1,exp:(light?.2:.26)*(window.EXP||1)});}
+const CAM={full:{at:[0,.15,0],half:1.46,dist:9,up:.35},hood:{at:[0,.86,.1],half:.62,dist:7,up:.5},pocket:{at:[.14,-.74,.2],half:.60,dist:7,up:.3}};
+const copy=(c)=>{const k=document.createElement('canvas');k.width=c.width;k.height=c.height;k.getContext('2d').drawImage(c,0,0);return k;};
+const sheet=document.getElementById('sheet');
+window.preview=async(id,color,angles,w=340,cam='full',N=64)=>{const t=performance.now();await setup(id,color||P[id].colors[0]);
+  for(const a of angles)sheet.append(copy(await frame(w,Math.round(w*1.25),a*Math.PI/180,CAM[cam],N)));return Math.round(performance.now()-t);};
+window.clearSheet=()=>sheet.replaceChildren();
+async function save(file,c,q){const b=await new Promise(r=>c.toBlob(r,'image/webp',q));const r=await fetch('/save?file='+encodeURIComponent(file),{method:'POST',body:b});if(!r.ok)throw new Error('save '+file);}
+window.state={done:0,total:0,finished:false};
+window.run=async(ids=Object.keys(P),N=36,w=960)=>{const t0=performance.now();try{
+  const jobs=ids.flatMap(id=>P[id].colors.map((c,i)=>[id,c,i]));state.total=jobs.length*(N+2);
+  for(const [id,color,i] of jobs){await setup(id,color);const dir=i?id+'/'+color:id;
+    for(let f=0;f<N;f++){await save(dir+'/'+String(f+1).padStart(2,'0')+'.webp',await frame(w,w*1.25,f/N*Math.PI*2,CAM.full,96),.86);state.done++;state.sec=Math.round((performance.now()-t0)/1000);document.title=state.done+'/'+state.total;}
+    await save(dir+'/detail-hood.webp',await frame(1200,1500,-.35,CAM.hood,128),.88);await save(dir+'/detail-pocket.webp',await frame(1200,1500,.35,CAM.pocket,128),.88);state.done+=2;}
+  state.finished=true;}catch(e){state.error=String(e);}};
+window.ready=true;
+if(new URLSearchParams(location.search).get('run'))run();
+</script>
